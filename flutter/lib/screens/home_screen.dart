@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../format.dart';
+import '../layout/responsive.dart';
 import '../library/overview.dart';
 import '../local/library.dart';
 import '../metadata/tmdb.dart';
@@ -53,6 +54,15 @@ class LibraryMovie {
   List<String> get genres => match?.genres ?? const [];
 }
 
+class _BoundFolderEntry {
+  const _BoundFolderEntry({required this.account, required this.folder});
+
+  final Session account;
+  final SelectedLibraryFolder folder;
+
+  String get key => '${account.id}:${folder.id}';
+}
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -69,10 +79,14 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _error;
   var _lookupToken = 0;
   var _loadGen = 0;
+  var _didInitialSync = false;
   final _scroll = ScrollController();
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
+  final _byYearButtonKey = GlobalKey();
   String? _boundAccount;
+  String? _yearFolderKey;
+  String? _yearFolderLabel;
 
   FolderCrumb? get _current => _folders == null || _folders!.isEmpty ? null : _folders!.last;
 
@@ -111,6 +125,11 @@ class _HomeScreenState extends State<HomeScreen> {
     _search.addListener(() {
       if (mounted) setState(() {});
     });
+  }
+
+  void _queueInitialSync() {
+    if (_didInitialSync) return;
+    _didInitialSync = true;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       // App open → always land on "ทั้งหมด"
@@ -443,13 +462,143 @@ class _HomeScreenState extends State<HomeScreen> {
     await _syncSourceAndLoad(force: true);
   }
 
+  void _clearYearFolderSelection() {
+    if (_yearFolderKey == null && _yearFolderLabel == null) return;
+    _yearFolderKey = null;
+    _yearFolderLabel = null;
+  }
+
+  int _folderNameSort(String a, String b) {
+    final ya = int.tryParse(a.trim());
+    final yb = int.tryParse(b.trim());
+    if (ya != null && yb != null) return yb.compareTo(ya);
+    return a.toLowerCase().compareTo(b.toLowerCase());
+  }
+
+  Future<List<_BoundFolderEntry>> _resolveBoundFolders(AppState app) async {
+    final out = <_BoundFolderEntry>[];
+    for (final account in app.accounts) {
+      if (account.hasLibraryFilter) {
+        for (final folder in account.libraryFolders) {
+          if (folder.id.isEmpty) continue;
+          out.add(_BoundFolderEntry(account: account, folder: folder));
+        }
+        continue;
+      }
+      try {
+        final token = await app.getToken(accountId: account.id);
+        final children = await listChildren(token, 'root');
+        for (final item in children.where((child) => child.isFolder)) {
+          out.add(_BoundFolderEntry(
+            account: account,
+            folder: SelectedLibraryFolder(id: item.id, name: item.name),
+          ));
+        }
+      } catch (_) {}
+    }
+    out.sort((a, b) {
+      final byName = _folderNameSort(a.folder.name, b.folder.name);
+      if (byName != 0) return byName;
+      return a.account.title.toLowerCase().compareTo(b.account.title.toLowerCase());
+    });
+    return out;
+  }
+
+  Future<void> _openBoundYearFolder(_BoundFolderEntry entry) async {
+    final app = AppScope.of(context);
+    await app.selectAccount(entry.account.id);
+    if (!mounted) return;
+    setState(() {
+      _yearFolderKey = entry.key;
+      _yearFolderLabel = entry.folder.name;
+      _boundAccount = '${app.source.name}:${app.session?.id ?? ''}';
+    });
+    await _remember([
+      FolderCrumb(id: 'root', name: AppScope.of(context).oneDriveLabel),
+      FolderCrumb(id: entry.folder.id, name: entry.folder.name),
+    ]);
+  }
+
+  Future<void> _useByYear() async {
+    final app = AppScope.of(context);
+    if (app.accounts.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(app.tr('noOneDriveYet'))),
+      );
+      return;
+    }
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator(color: themeAccent)),
+    );
+    final entries = await _resolveBoundFolders(app);
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+
+    if (entries.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(app.tr('byYearEmpty'))),
+      );
+      return;
+    }
+
+    final box = _byYearButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlay = Overlay.maybeOf(context)?.context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final bottomRight = box.localToGlobal(box.size.bottomRight(Offset.zero), ancestor: overlay);
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(topLeft, bottomRight),
+      Offset.zero & overlay.size,
+    );
+    final multiAccount = app.accounts.length > 1;
+    final picked = await showMenu<_BoundFolderEntry>(
+      context: context,
+      position: position,
+      color: themePanel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      items: [
+        for (final entry in entries)
+          PopupMenuItem<_BoundFolderEntry>(
+            value: entry,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 160),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    entry.folder.name,
+                    style: bodyStyle(size: 16, weight: FontWeight.w600),
+                  ),
+                  if (multiAccount)
+                    Text(
+                      entry.account.title,
+                      style: bodyStyle(size: 13, color: themeMuted),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    await _openBoundYearFolder(picked);
+  }
+
   Future<void> _useOverview() async {
+    _clearYearFolderSelection();
     await AppScope.of(context).openOverview();
     await _syncSourceAndLoad(force: true);
   }
 
   Future<void> _useLocal() async {
     final app = AppScope.of(context);
+    _clearYearFolderSelection();
     if (app.localRootPath == null) {
       await _pickLocalFolder();
       return;
@@ -460,6 +609,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _useOneDriveAccount(Session account) async {
     final app = AppScope.of(context);
+    _clearYearFolderSelection();
     await app.selectAccount(account.id);
     await _syncSourceAndLoad(force: true, resetPath: true);
   }
@@ -505,6 +655,9 @@ class _HomeScreenState extends State<HomeScreen> {
     if (app.source == MediaSource.overview) return;
     final current = _folders;
     if (current == null || current.length <= 1) return;
+    if (current.length == 2 && _yearFolderKey != null) {
+      _clearYearFolderSelection();
+    }
     await _remember(current.sublist(0, current.length - 1));
   }
 
@@ -578,6 +731,8 @@ class _HomeScreenState extends State<HomeScreen> {
             body: Center(child: CircularProgressIndicator(color: themeAccent)),
           );
         }
+        // รอจน ready แล้วค่อยโหลด — กันค้างโหลดเพราะ sync ยิงก่อนบูตเสร็จ
+        _queueInitialSync();
         final bootMessage = app.bootMessage;
         if (bootMessage != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -604,6 +759,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _welcome(AppState app) {
+    final phone = R.isPhone(context);
+    final pad = R.pagePad(context);
+    final actions = [
+      TvButton(
+        label: app.tr('pickLocalFolder'),
+        autofocus: true,
+        icon: Icons.folder_open_rounded,
+        onPressed: _pickLocalFolder,
+      ),
+      TvButton(
+        label: app.tr('profiles'),
+        filled: false,
+        icon: Icons.person_outline_rounded,
+        onPressed: _openProfiles,
+      ),
+    ];
     return Scaffold(
       backgroundColor: themeBg,
       body: Stack(
@@ -619,11 +790,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           Positioned(
-            right: -80,
-            top: -40,
+            right: phone ? -120 : -80,
+            top: phone ? -80 : -40,
             child: Container(
-              width: 520,
-              height: 520,
+              width: phone ? 280 : 520,
+              height: phone ? 280 : 520,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
@@ -634,39 +805,39 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(72, 48, 72, 48),
+              padding: EdgeInsets.fromLTRB(pad, phone ? 28 : 48, pad, phone ? 28 : 48),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Niceflix', style: brandStyle(size: 64, color: themeAccent)),
+                  Text('Niceflix', style: brandStyle(size: phone ? 40 : 64, color: themeAccent)),
                   const Spacer(),
-                  Text(app.tr('welcomeTitle'), style: displayStyle(size: 52)),
-                  const SizedBox(height: 18),
+                  Text(app.tr('welcomeTitle'), style: displayStyle(size: phone ? 30 : 52)),
+                  SizedBox(height: phone ? 12 : 18),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 680),
                     child: Text(
                       app.tr('welcomeBody'),
-                      style: bodyStyle(size: 22, color: themeMuted),
+                      style: bodyStyle(size: phone ? 15 : 22, color: themeMuted),
                     ),
                   ),
-                  const SizedBox(height: 36),
-                  Row(
-                    children: [
-                      TvButton(
-                        label: app.tr('pickLocalFolder'),
-                        autofocus: true,
-                        icon: Icons.folder_open_rounded,
-                        onPressed: _pickLocalFolder,
-                      ),
-                      const SizedBox(width: 16),
-                      TvButton(
-                        label: app.tr('profiles'),
-                        filled: false,
-                        icon: Icons.person_outline_rounded,
-                        onPressed: _openProfiles,
-                      ),
-                    ],
-                  ),
+                  SizedBox(height: phone ? 24 : 36),
+                  if (phone)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        actions[0],
+                        const SizedBox(height: 10),
+                        actions[1],
+                      ],
+                    )
+                  else
+                    Row(
+                      children: [
+                        actions[0],
+                        const SizedBox(width: 16),
+                        actions[1],
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -786,7 +957,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: ContentGallery(
                               title: app.tr('folders'),
                               itemCount: _visibleFolders.length,
-                              maxCrossAxisExtent: 200,
+                              maxCrossAxisExtent: R.isPhone(context) ? 160.0 : 200.0,
                               childAspectRatio: 1.15,
                               itemBuilder: (context, i) {
                                 final folder = _visibleFolders[i];
@@ -874,10 +1045,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _sourceBar(AppState app) {
     final overviewOn = app.source == MediaSource.overview;
     final localOn = app.source == MediaSource.local;
+    final byYearOn = _yearFolderKey != null && app.source == MediaSource.oneDrive;
     final activeId = app.session?.id;
     final canGoUp = (_folders?.length ?? 0) > 1;
+    final pad = R.pagePad(context);
+    final phone = R.isPhone(context);
+    final gap = phone ? 8.0 : 12.0;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 2, 40, 6),
+      padding: EdgeInsets.fromLTRB(pad, 4, pad, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -891,7 +1066,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: Icons.apps_rounded,
                   onPressed: _useOverview,
                 ),
-                const SizedBox(width: 12),
+                SizedBox(width: gap),
+                KeyedSubtree(
+                  key: _byYearButtonKey,
+                  child: TvButton(
+                    label: byYearOn ? (_yearFolderLabel ?? app.tr('byYear')) : app.tr('byYear'),
+                    filled: byYearOn,
+                    icon: Icons.calendar_month_rounded,
+                    onPressed: _useByYear,
+                  ),
+                ),
+                SizedBox(width: gap),
                 TvButton(
                   label: app.tr('thisDevice'),
                   filled: localOn,
@@ -899,38 +1084,40 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPressed: _useLocal,
                 ),
                 for (final account in app.accounts) ...[
-                  const SizedBox(width: 12),
+                  SizedBox(width: gap),
                   TvButton(
                     label: account.title,
-                    filled: app.source == MediaSource.oneDrive && account.id == activeId,
+                    filled: !byYearOn &&
+                        app.source == MediaSource.oneDrive &&
+                        account.id == activeId,
                     icon: Icons.cloud_outlined,
                     onPressed: () => _useOneDriveAccount(account),
                   ),
                 ],
                 if (localOn) ...[
-                  const SizedBox(width: 12),
+                  SizedBox(width: gap),
                   TvButton(label: app.tr('changeFolder'), filled: false, onPressed: _pickLocalFolder),
                 ],
               ],
             ),
           ),
           if (canGoUp) ...[
-            const SizedBox(height: 12),
+            SizedBox(height: phone ? 8 : 12),
             TvFocus(
               onPressed: _goUp,
               borderRadius: 8,
-              scale: 1.04,
+              scale: phone ? 1.02 : 1.04,
               child: Container(
                 color: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                padding: EdgeInsets.symmetric(horizontal: phone ? 14 : 22, vertical: phone ? 10 : 12),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.arrow_back_rounded, size: 22, color: themeText),
-                    const SizedBox(width: 10),
+                    Icon(Icons.arrow_back_rounded, size: phone ? 20 : 22, color: themeText),
+                    SizedBox(width: phone ? 8 : 10),
                     Text(
                       app.tr('goBack'),
-                      style: bodyStyle(size: 18, weight: FontWeight.w600),
+                      style: bodyStyle(size: phone ? 15 : 18, weight: FontWeight.w600),
                     ),
                   ],
                 ),
@@ -942,15 +1129,122 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _searchField(AppState app, {required double height, double? width}) {
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Focus(
+        onKeyEvent: (node, event) {
+          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event.logicalKey == LogicalKeyboardKey.goBack ||
+              event.logicalKey == LogicalKeyboardKey.escape) {
+            if (_searchFocus.hasFocus || _query.isNotEmpty) {
+              _search.clear();
+              _searchFocus.unfocus();
+              setState(() {});
+              return KeyEventResult.handled;
+            }
+          }
+          return KeyEventResult.ignored;
+        },
+        child: TextField(
+          controller: _search,
+          focusNode: _searchFocus,
+          style: bodyStyle(size: 15),
+          cursorColor: themeAccent,
+          textInputAction: TextInputAction.search,
+          textAlignVertical: TextAlignVertical.center,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: app.tr('searchHint'),
+            hintStyle: bodyStyle(size: 15, color: themeFaint),
+            prefixIcon: const Icon(Icons.search_rounded, size: 22, color: themeMuted),
+            prefixIconConstraints: BoxConstraints(minWidth: 44, minHeight: height),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: app.tr('clearSearch'),
+                    padding: EdgeInsets.zero,
+                    constraints: BoxConstraints(minWidth: 40, minHeight: height),
+                    onPressed: () {
+                      _search.clear();
+                      _searchFocus.requestFocus();
+                    },
+                    icon: const Icon(Icons.close_rounded, size: 20, color: themeMuted),
+                  ),
+            filled: true,
+            fillColor: themePanel,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: const BorderSide(color: themeFocus, width: 2),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _topBar(AppState app) {
     final crumbs = _folders ?? const [];
     final path = crumbs.map((c) => c.name).join('  /  ');
+    final pad = R.pagePad(context);
+    final phone = R.isPhone(context);
+    final controlH = R.controlHeight(context);
+
+    if (phone) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(pad, 12, pad, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text('Niceflix', style: brandStyle(size: R.brandSize(context), color: themeAccent)),
+                const Spacer(),
+                TvButton(
+                  label: app.tr('refresh'),
+                  filled: false,
+                  icon: Icons.refresh_rounded,
+                  iconOnly: true,
+                  onPressed: _load,
+                ),
+                const SizedBox(width: 8),
+                TvButton(
+                  label: app.tr('profiles'),
+                  filled: true,
+                  icon: Icons.person_outline_rounded,
+                  iconOnly: true,
+                  onPressed: _openProfiles,
+                ),
+              ],
+            ),
+            if (path.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                path,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bodyStyle(size: 13, color: themeMuted),
+              ),
+            ],
+            const SizedBox(height: 10),
+            _searchField(app, height: controlH),
+          ],
+        ),
+      );
+    }
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 12, 40, 6),
+      padding: EdgeInsets.fromLTRB(pad, 18, pad, 8),
       child: Row(
         children: [
-          Text('Niceflix', style: brandStyle(size: 30, color: themeAccent)),
-          const SizedBox(width: 20),
+          Text('Niceflix', style: brandStyle(size: R.brandSize(context), color: themeAccent)),
+          const SizedBox(width: 28),
           Expanded(
             child: Text(
               path,
@@ -959,63 +1253,7 @@ class _HomeScreenState extends State<HomeScreen> {
               style: bodyStyle(size: 16, color: themeMuted),
             ),
           ),
-          SizedBox(
-            width: 220,
-            height: 50,
-            child: Focus(
-              onKeyEvent: (node, event) {
-                if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                if (event.logicalKey == LogicalKeyboardKey.goBack ||
-                    event.logicalKey == LogicalKeyboardKey.escape) {
-                  if (_searchFocus.hasFocus || _query.isNotEmpty) {
-                    _search.clear();
-                    _searchFocus.unfocus();
-                    setState(() {});
-                    return KeyEventResult.handled;
-                  }
-                }
-                return KeyEventResult.ignored;
-              },
-              child: TextField(
-              controller: _search,
-              focusNode: _searchFocus,
-              style: bodyStyle(size: 15),
-              cursorColor: themeAccent,
-              textInputAction: TextInputAction.search,
-              textAlignVertical: TextAlignVertical.center,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: app.tr('searchHint'),
-                hintStyle: bodyStyle(size: 15, color: themeFaint),
-                prefixIcon: const Icon(Icons.search_rounded, size: 22, color: themeMuted),
-                prefixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 50),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: app.tr('clearSearch'),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 40, minHeight: 50),
-                        onPressed: () {
-                          _search.clear();
-                          _searchFocus.requestFocus();
-                        },
-                        icon: const Icon(Icons.close_rounded, size: 20, color: themeMuted),
-                      ),
-                filled: true,
-                fillColor: themePanel,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: themeFocus, width: 2),
-                ),
-              ),
-            ),
-            ),
-          ),
+          _searchField(app, height: controlH, width: R.isCompact(context) ? 180 : 220),
           const SizedBox(width: 12),
           TvButton(
             label: app.tr('refresh'),
@@ -1038,14 +1276,32 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _heroBlock(LibraryMovie? hero) {
     if (hero == null) {
-      return const SizedBox(height: 24);
+      return SizedBox(height: R.isPhone(context) ? 12 : 24);
     }
     final art = hero.art;
-    // Keep hero under half the screen so rails/gallery stay visible on TV.
-    final height = MediaQuery.sizeOf(context).height * 0.42;
+    final phone = R.isPhone(context);
+    final pad = R.pagePad(context);
+    final playLabel = () {
+      final progress = AppScope.of(context).progressFor(hero.libraryRef?.key ?? '');
+      if (progress == null) return 'เล่น';
+      return 'เล่นต่อ · ${formatWatchProgress(progress.positionMs, progress.durationMs)}';
+    }();
+    final actions = [
+      TvButton(
+        label: playLabel,
+        autofocus: true,
+        icon: Icons.play_arrow_rounded,
+        onPressed: () => _openMovie(hero),
+      ),
+      TvButton(
+        label: 'รายละเอียด',
+        filled: false,
+        onPressed: () => _openMovie(hero),
+      ),
+    ];
     return SizedBox(
       width: double.infinity,
-      height: height.clamp(280.0, 480.0),
+      height: R.heroHeight(context),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1063,21 +1319,22 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           else
             const ColoredBox(color: themeRaised),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  Color(0xF2050508),
-                  Color(0x99050508),
-                  Color(0x22050508),
-                  Color(0x00050508),
-                ],
-                stops: [0, 0.28, 0.62, 1],
+          if (!phone)
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    Color(0xF2050508),
+                    Color(0x99050508),
+                    Color(0x22050508),
+                    Color(0x00050508),
+                  ],
+                  stops: [0, 0.28, 0.62, 1],
+                ),
               ),
             ),
-          ),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -1094,19 +1351,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(48, 24, 48, 28),
+            padding: EdgeInsets.fromLTRB(pad, phone ? 16 : 24, pad, phone ? 18 : 28),
             child: Align(
               alignment: Alignment.bottomLeft,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
+                constraints: BoxConstraints(maxWidth: phone ? double.infinity : 640),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('FEATURED', style: bodyStyle(size: 12, weight: FontWeight.w700, color: themeAccentSoft)),
-                    const SizedBox(height: 8),
-                    Text(hero.title, style: displayStyle(size: 40)),
-                    const SizedBox(height: 8),
+                    Text('FEATURED', style: bodyStyle(size: phone ? 11 : 12, weight: FontWeight.w700, color: themeAccentSoft)),
+                    SizedBox(height: phone ? 6 : 8),
+                    Text(hero.title, style: displayStyle(size: R.heroTitleSize(context))),
+                    SizedBox(height: phone ? 6 : 8),
                     Text(
                       [
                         if (hero.year != null) hero.year!,
@@ -1115,9 +1372,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         if (hero.match?.rating != null) '★ ${hero.match!.rating!.toStringAsFixed(1)}',
                         formatBytes(hero.item.size),
                       ].whereType<String>().join('  ·  '),
-                      style: bodyStyle(size: 14, color: themeMuted),
+                      style: bodyStyle(size: phone ? 12 : 14, color: themeMuted),
                     ),
-                    if (hero.overview != null) ...[
+                    if (hero.overview != null && !phone) ...[
                       const SizedBox(height: 10),
                       Text(
                         hero.overview!,
@@ -1126,27 +1383,24 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: bodyStyle(size: 15, color: const Color(0xFFD0D0D6)),
                       ),
                     ],
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        TvButton(
-                          label: () {
-                            final progress = AppScope.of(context).progressFor(hero.libraryRef?.key ?? '');
-                            if (progress == null) return 'เล่น';
-                            return 'เล่นต่อ · ${formatWatchProgress(progress.positionMs, progress.durationMs)}';
-                          }(),
-                          autofocus: true,
-                          icon: Icons.play_arrow_rounded,
-                          onPressed: () => _openMovie(hero),
-                        ),
-                        const SizedBox(width: 14),
-                        TvButton(
-                          label: 'รายละเอียด',
-                          filled: false,
-                          onPressed: () => _openMovie(hero),
-                        ),
-                      ],
-                    ),
+                    SizedBox(height: phone ? 12 : 18),
+                    if (phone)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          actions[0],
+                          const SizedBox(height: 8),
+                          actions[1],
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          actions[0],
+                          const SizedBox(width: 14),
+                          actions[1],
+                        ],
+                      ),
                   ],
                 ),
               ),

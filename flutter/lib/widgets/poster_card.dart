@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../layout/responsive.dart';
 import '../theme.dart';
 import 'remote_art.dart';
 import 'tv_focus.dart';
@@ -12,8 +13,8 @@ class PosterCard extends StatelessWidget {
     required this.onPressed,
     this.imageUrl,
     this.subtitle,
-    this.width = 112,
-    this.height = 168,
+    this.width,
+    this.height,
     this.expand = false,
     this.imageAspectRatio = 2 / 3,
     this.autofocus = false,
@@ -25,8 +26,8 @@ class PosterCard extends StatelessWidget {
   final String seed;
   final String? imageUrl;
   final String? subtitle;
-  final double width;
-  final double height;
+  final double? width;
+  final double? height;
   /// Fill parent width (gallery grid cells).
   final bool expand;
   final double imageAspectRatio;
@@ -50,6 +51,9 @@ class PosterCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final phone = R.isPhone(context);
+    final w = width ?? R.posterWidth(context);
+    final h = height ?? R.posterHeight(context);
     final labels = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -58,14 +62,14 @@ class PosterCard extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: bodyStyle(size: 13, weight: FontWeight.w600),
+          style: bodyStyle(size: phone ? 13 : 15, weight: FontWeight.w600),
         ),
         if (subtitle != null && subtitle!.isNotEmpty)
           Text(
             subtitle!,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: bodyStyle(size: 11, color: themeMuted),
+            style: bodyStyle(size: phone ? 11 : 13, color: themeMuted),
           ),
       ],
     );
@@ -81,18 +85,19 @@ class PosterCard extends StatelessWidget {
               focusNode: focusNode,
               onPressed: onPressed,
               onFocused: onFocused,
-              borderRadius: 10,
+              borderRadius: phone ? 8 : 10,
+              scale: phone ? 1.02 : 1.08,
               child: SizedBox.expand(child: _art()),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: phone ? 6 : 8),
           labels,
         ],
       );
     }
 
     return SizedBox(
-      width: width,
+      width: w,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -102,10 +107,11 @@ class PosterCard extends StatelessWidget {
             focusNode: focusNode,
             onPressed: onPressed,
             onFocused: onFocused,
-            borderRadius: 10,
-            child: SizedBox(width: width, height: height, child: _art(w: width, h: height)),
+            borderRadius: phone ? 8 : 10,
+            scale: phone ? 1.02 : 1.08,
+            child: SizedBox(width: w, height: h, child: _art(w: w, h: h)),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: phone ? 6 : 10),
           labels,
         ],
       ),

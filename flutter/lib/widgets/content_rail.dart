@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../layout/responsive.dart';
 import '../theme.dart';
 
 class ContentRail extends StatelessWidget {
@@ -8,12 +9,12 @@ class ContentRail extends StatelessWidget {
     super.key,
     required this.title,
     required this.children,
-    this.padding = const EdgeInsets.symmetric(horizontal: 40),
+    this.padding,
   });
 
   final String title;
   final List<Widget> children;
-  final EdgeInsets padding;
+  final EdgeInsets? padding;
 
   KeyEventResult _leaveHorizontally(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -34,25 +35,27 @@ class ContentRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (children.isEmpty) return const SizedBox.shrink();
+    final pad = padding ?? R.railPadding(context);
+    final phone = R.isPhone(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(padding.left, 0, padding.right, 6),
-          child: Text(title, style: bodyStyle(size: 15, weight: FontWeight.w700)),
+          padding: EdgeInsets.fromLTRB(pad.left, 0, pad.right, phone ? 8 : 10),
+          child: Text(title, style: bodyStyle(size: phone ? 16 : 18, weight: FontWeight.w700)),
         ),
         SizedBox(
-          height: 228,
+          height: R.railHeight(context),
           child: Focus(
             canRequestFocus: false,
             skipTraversal: true,
             onKeyEvent: _leaveHorizontally,
             child: ListView.separated(
-              padding: padding,
+              padding: pad,
               scrollDirection: Axis.horizontal,
               scrollCacheExtent: const ScrollCacheExtent.pixels(800),
               itemCount: children.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 14),
+              separatorBuilder: (_, __) => SizedBox(width: phone ? 10 : 14),
               itemBuilder: (_, index) => children[index],
             ),
           ),

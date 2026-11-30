@@ -137,12 +137,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _wireStreams() {
     _subs.addAll([
       _player.stream.playing.listen((value) {
-        if (!mounted) return;
+        if (!mounted || _playing == value) return;
         setState(() => _playing = value);
         if (value) _armHide();
       }),
       _player.stream.buffering.listen((value) {
-        if (mounted) setState(() => _buffering = value);
+        if (!mounted || _buffering == value) return;
+        setState(() => _buffering = value);
       }),
       _player.stream.position.listen((value) {
         if (!mounted) return;
@@ -192,6 +193,31 @@ class _PlayerScreenState extends State<PlayerScreen> {
         }
       }),
     ]);
+  }
+
+  Future<void> _tuneForStreaming() async {
+    if (kIsWeb) return;
+    final platform = _player.platform;
+    if (platform == null) return;
+    // NativePlayer.setProperty มีแค่บน native — เรียกผ่าน dynamic เพื่อไม่พัง compile เว็บ
+    Future<void> set(String key, String value) async {
+      try {
+        await (platform as dynamic).setProperty(key, value);
+      } catch (_) {}
+    }
+
+    // MediaCodec / HW decode — สำคัญมากบนกล่อง Android TV
+    await set('hwdec', 'auto-safe');
+    await set('hwdec-codecs', 'all');
+    await set('vd-lavc-threads', '2');
+    // อ่านล่วงหน้าจากเครือข่าย (OneDrive progressive download)
+    await set('cache', 'yes');
+    await set('demuxer-readahead-secs', '25');
+    await set('cache-secs', '30');
+    await set('cache-pause-initial', 'yes');
+    await set('cache-pause-wait', '2');
+    await set('demuxer-max-back-bytes', '${8 * 1024 * 1024}');
+    await set('audio-buffer', '1.0');
   }
 
   bool _isFatalOpenError(String message) {
@@ -247,8 +273,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       }
 
       await _player.setVolume(100);
+      await _tuneForStreaming();
       _openWatchdog?.cancel();
-      _openWatchdog = Timer(const Duration(seconds: 12), () {
+      _openWatchdog = Timer(const Duration(seconds: 20), () {
         if (mounted && !_ready && !_failed) _markFailed();
       });
 
@@ -328,7 +355,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     } catch (_) {}
   }
 
-  Future<void> _persistProgress() async {
+  Future<void> _persistProgress({bool notify = false}) async {
     final ref = widget.libraryRef;
     if (ref == null) return;
     final position = _player.state.position.inMilliseconds;
@@ -339,6 +366,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ref: ref,
       positionMs: position,
       durationMs: duration,
+      notify: notify,
     );
   }
 
@@ -668,7 +696,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   Future<void> _close() async {
     _progressTimer?.cancel();
-    await _persistProgress();
+    await _persistProgress(notify: true);
     if (mounted) Navigator.of(context).pop();
   }
 

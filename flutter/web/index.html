@@ -19,7 +19,7 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Niceflix — movies from OneDrive on the web">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -33,9 +33,12 @@
   -->
   <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
 
-  <!-- iOS meta tags & icons -->
+  <!-- Browser chrome / status bar — match Niceflix black canvas -->
+  <meta name="theme-color" content="#050508">
+  <meta name="color-scheme" content="dark">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Niceflix">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
@@ -44,6 +47,19 @@
 
   <title>Niceflix</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      height: 100%;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #050508;
+      color-scheme: dark;
+      overscroll-behavior: none;
+    }
+    /* Avoid white flash / white notch area while Flutter boots */
+    flt-glass-pane { background-color: #050508; }
+  </style>
 </head>
 <body>
   <!--

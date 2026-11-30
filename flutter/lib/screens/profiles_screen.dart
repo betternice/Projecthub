@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app_version.dart';
 import '../l10n/app_localizations.dart';
+import '../layout/responsive.dart';
 import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -163,20 +164,31 @@ class _ProfilesScreenState extends State<ProfilesScreen> with SingleTickerProvid
                       child: SlideTransition(
                         position: slide,
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(40, 20, 40, 24),
+                          padding: EdgeInsets.fromLTRB(R.pagePad(context), R.isPhone(context) ? 12 : 20, R.pagePad(context), 24),
                           child: Column(
                             children: [
                               _topBar(app),
                               const Spacer(flex: 2),
-                              Text('Niceflix', style: brandStyle(size: 28, color: themeAccent.withValues(alpha: 0.9))),
-                              const SizedBox(height: 10),
-                              Text(app.tr('whoIsWatching'), style: displayStyle(size: 42)),
+                              Text(
+                                'Niceflix',
+                                style: brandStyle(
+                                  size: R.isPhone(context) ? 24 : 28,
+                                  color: themeAccent.withValues(alpha: 0.9),
+                                ),
+                              ),
+                              SizedBox(height: R.isPhone(context) ? 8 : 10),
+                              Text(
+                                app.tr('whoIsWatching'),
+                                style: displayStyle(size: R.isPhone(context) ? 28 : 42),
+                                textAlign: TextAlign.center,
+                              ),
                               const SizedBox(height: 8),
                               Text(
                                 app.tr('pickProfileHint'),
-                                style: bodyStyle(size: 16, color: themeMuted),
+                                style: bodyStyle(size: R.isPhone(context) ? 14 : 16, color: themeMuted),
+                                textAlign: TextAlign.center,
                               ),
-                              const SizedBox(height: 36),
+                              SizedBox(height: R.isPhone(context) ? 28 : 36),
                               _profileRow(app),
                               if (app.lastSyncError != null) ...[
                                 const SizedBox(height: 16),
@@ -218,57 +230,84 @@ class _ProfilesScreenState extends State<ProfilesScreen> with SingleTickerProvid
   }
 
   Widget _topBar(AppState app) {
-    return Row(
-      children: [
+    final phone = R.isPhone(context);
+    final actions = <Widget>[
+      for (final option in AppLang.values)
         TvButton(
-          label: app.tr('back'),
-          filled: false,
-          autofocus: true,
-          onPressed: () => Navigator.of(context).pop(false),
+          label: option == AppLang.th ? 'TH' : 'EN',
+          filled: app.lang == option,
+          compact: true,
+          onPressed: () => app.setLang(option),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: SingleChildScrollView(
+      TvButton(
+        label: app.tr('manageAccounts'),
+        filled: false,
+        icon: Icons.cloud_outlined,
+        iconOnly: phone,
+        onPressed: _openAccounts,
+      ),
+      if (app.hasOneDrive)
+        TvButton(
+          label: app.syncingProfiles ? app.tr('syncing') : app.tr('syncOneDrive'),
+          filled: false,
+          icon: Icons.cloud_sync_outlined,
+          iconOnly: phone,
+          onPressed: app.syncingProfiles ? () {} : _syncNow,
+        ),
+      TvButton(
+        label: _editing ? app.tr('doneEditing') : app.tr('manageProfiles'),
+        filled: _editing,
+        icon: _editing ? Icons.check_rounded : Icons.tune_rounded,
+        iconOnly: phone,
+        onPressed: () => setState(() => _editing = !_editing),
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            TvButton(
+              label: app.tr('back'),
+              filled: false,
+              autofocus: true,
+              onPressed: () => Navigator.of(context).pop(false),
+            ),
+            if (!phone) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  reverse: true,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < actions.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        actions[i],
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (phone) ...[
+          const SizedBox(height: 10),
+          SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            reverse: true,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                for (final option in AppLang.values) ...[
-                  TvButton(
-                    label: option == AppLang.th ? 'TH' : 'EN',
-                    filled: app.lang == option,
-                    compact: true,
-                    onPressed: () => app.setLang(option),
-                  ),
-                  const SizedBox(width: 8),
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  actions[i],
                 ],
-                TvButton(
-                  label: app.tr('manageAccounts'),
-                  filled: false,
-                  icon: Icons.cloud_outlined,
-                  onPressed: _openAccounts,
-                ),
-                if (app.hasOneDrive) ...[
-                  const SizedBox(width: 8),
-                  TvButton(
-                    label: app.syncingProfiles ? app.tr('syncing') : app.tr('syncOneDrive'),
-                    filled: false,
-                    icon: Icons.cloud_sync_outlined,
-                    onPressed: app.syncingProfiles ? () {} : _syncNow,
-                  ),
-                ],
-                const SizedBox(width: 8),
-                TvButton(
-                  label: _editing ? app.tr('doneEditing') : app.tr('manageProfiles'),
-                  filled: _editing,
-                  icon: _editing ? Icons.check_rounded : Icons.tune_rounded,
-                  onPressed: () => setState(() => _editing = !_editing),
-                ),
               ],
             ),
           ),
-        ),
+        ],
       ],
     );
   }

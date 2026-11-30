@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
+import '../layout/responsive.dart';
 import '../metadata/cache.dart';
 import '../metadata/tmdb.dart';
 import '../models.dart';
 import '../onedrive/graph.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/page_header.dart';
 import '../widgets/tv_focus.dart';
 import 'connect_screen.dart';
 
@@ -138,43 +140,32 @@ class _AccountsScreenState extends State<AccountsScreen> {
                 ),
               },
               child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(48, 28, 48, 28),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          TvButton(
-                            label: app.tr('back'),
-                            filled: false,
-                            autofocus: true,
-                            onPressed: () => Navigator.of(context).pop(false),
-                          ),
-                          const SizedBox(width: 24),
-                          Text(app.tr('manageAccounts'), style: displayStyle(size: 34)),
-                          const Spacer(),
-                          TvButton(
-                            label: app.tr('clearCache'),
-                            filled: false,
-                            icon: Icons.cleaning_services_outlined,
-                            onPressed: _clearCache,
-                          ),
-                          const SizedBox(width: 12),
-                          TvButton(
-                            label: app.tr('addOneDrive'),
-                            icon: Icons.add,
-                            onPressed: _addAccount,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        app.tr('accountsHint'),
-                        style: bodyStyle(size: 16, color: themeMuted),
-                      ),
-                      const SizedBox(height: 22),
-                      Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PageHeader(
+                      title: app.tr('manageAccounts'),
+                      onBack: () => Navigator.of(context).pop(false),
+                      hint: app.tr('accountsHint'),
+                      trailing: [
+                        TvButton(
+                          label: app.tr('clearCache'),
+                          filled: false,
+                          icon: Icons.cleaning_services_outlined,
+                          iconOnly: R.isPhone(context),
+                          onPressed: _clearCache,
+                        ),
+                        TvButton(
+                          label: app.tr('addOneDrive'),
+                          icon: Icons.add,
+                          onPressed: _addAccount,
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: R.isPhone(context) ? 16 : 22),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(R.pagePad(context), 0, R.pagePad(context), 28),
                         child: app.accounts.isEmpty
                             ? Center(
                                 child: Column(
@@ -182,12 +173,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
                                   children: [
                                     Text(
                                       app.tr('noOneDriveYet'),
-                                      style: bodyStyle(size: 20, color: themeMuted),
+                                      style: bodyStyle(size: R.isPhone(context) ? 16 : 20, color: themeMuted),
+                                      textAlign: TextAlign.center,
                                     ),
                                     const SizedBox(height: 20),
                                     TvButton(
                                       label: app.tr('addOneDrive'),
                                       icon: Icons.cloud_outlined,
+                                      expand: R.isPhone(context),
                                       onPressed: _addAccount,
                                     ),
                                   ],
@@ -211,8 +204,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
                                 },
                               ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -243,91 +236,120 @@ class _AccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final phone = R.isPhone(context);
     final folderSummary = account.hasLibraryFilter
         ? app.tr('selectedFolders', {'count': '${account.libraryFolders.length}'})
         : app.tr('allFolders');
+
+    final info = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: phone ? 44 : 52,
+          height: phone ? 44 : 52,
+          decoration: BoxDecoration(
+            color: themeRaised,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(Icons.cloud_outlined, color: themeText, size: phone ? 24 : 28),
+        ),
+        SizedBox(width: phone ? 12 : 18),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      account.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: bodyStyle(size: phone ? 17 : 20, weight: FontWeight.w700),
+                    ),
+                  ),
+                  if (active) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: themeAccent.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(app.tr('viewingLibrary'), style: bodyStyle(size: 11, color: themeAccentSoft)),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                account.accountHint.isEmpty ? account.displayName : account.accountHint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bodyStyle(size: 14, color: themeMuted),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                folderSummary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: bodyStyle(size: 13, color: themeFaint),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final actions = [
+      TvButton(
+        label: active ? app.tr('openLibrary') : app.tr('useAccount'),
+        filled: true,
+        expand: phone,
+        onPressed: onUse,
+      ),
+      TvButton(
+        label: app.tr('folders'),
+        filled: false,
+        expand: phone,
+        icon: Icons.folder_open_rounded,
+        onPressed: onFolders,
+      ),
+      TvButton(label: app.tr('rename'), filled: false, expand: phone, onPressed: onRename),
+      TvButton(label: app.tr('disconnect'), filled: false, expand: phone, onPressed: onRemove),
+    ];
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
+      padding: EdgeInsets.fromLTRB(phone ? 14 : 22, phone ? 14 : 18, phone ? 14 : 18, phone ? 14 : 18),
       decoration: BoxDecoration(
         color: themePanel,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: active ? themeAccent : themeLine, width: active ? 2 : 1),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              color: themeRaised,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.cloud_outlined, color: themeText, size: 28),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: phone
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        account.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: bodyStyle(size: 20, weight: FontWeight.w700),
-                      ),
-                    ),
-                    if (active) ...[
-                      const SizedBox(width: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: themeAccent.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(app.tr('viewingLibrary'), style: bodyStyle(size: 12, color: themeAccentSoft)),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  account.accountHint.isEmpty ? account.displayName : account.accountHint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: bodyStyle(size: 14, color: themeMuted),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  folderSummary,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: bodyStyle(size: 13, color: themeFaint),
+                info,
+                const SizedBox(height: 14),
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  actions[i],
+                ],
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: info),
+                const SizedBox(width: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.end,
+                  children: actions,
                 ),
               ],
             ),
-          ),
-          const SizedBox(width: 12),
-          TvButton(
-            label: active ? app.tr('openLibrary') : app.tr('useAccount'),
-            filled: true,
-            onPressed: onUse,
-          ),
-          const SizedBox(width: 10),
-          TvButton(
-            label: app.tr('folders'),
-            filled: false,
-            icon: Icons.folder_open_rounded,
-            onPressed: onFolders,
-          ),
-          const SizedBox(width: 10),
-          TvButton(label: app.tr('rename'), filled: false, onPressed: onRename),
-          const SizedBox(width: 10),
-          TvButton(label: app.tr('disconnect'), filled: false, onPressed: onRemove),
-        ],
-      ),
     );
   }
 }

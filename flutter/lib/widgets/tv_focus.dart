@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../layout/responsive.dart';
 import '../theme.dart';
 
 class TvFocus extends StatefulWidget {
@@ -156,6 +157,8 @@ class TvButton extends StatelessWidget {
     this.iconOnly = false,
     /// Compact chip (TH/EN) — same height as full buttons.
     this.compact = false,
+    /// Stretch to parent width (mobile stacked CTAs).
+    this.expand = false,
     this.focusNode,
   });
 
@@ -166,6 +169,7 @@ class TvButton extends StatelessWidget {
   final IconData? icon;
   final bool iconOnly;
   final bool compact;
+  final bool expand;
   final FocusNode? focusNode;
 
   /// Shared bar control height (กลับ / ภาษา / คลัง / จัดการ).
@@ -174,52 +178,68 @@ class TvButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     assert(!iconOnly || icon != null, 'iconOnly requires an icon');
+    final h = R.controlHeight(context);
+    final phone = R.isPhone(context);
+    final hPad = phone ? 14.0 : 22.0;
+    final labelSize = phone ? 15.0 : 18.0;
+    final iconSize = phone ? 20.0 : 22.0;
     final Widget inner;
     if (iconOnly) {
       inner = SizedBox(
-        width: barHeight,
-        height: barHeight,
-        child: Center(child: Icon(icon, size: 22, color: themeText)),
+        width: h,
+        height: h,
+        child: Center(child: Icon(icon, size: iconSize, color: themeText)),
       );
     } else if (compact) {
       inner = SizedBox(
-        height: barHeight,
+        height: h,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: phone ? 12 : 16),
           child: Center(
-            child: Text(label, style: bodyStyle(size: 13, weight: FontWeight.w700)),
+            child: Text(label, style: bodyStyle(size: phone ? 13 : 15, weight: FontWeight.w700)),
           ),
         ),
       );
     } else {
       inner = SizedBox(
-        height: barHeight,
+        width: expand ? double.infinity : null,
+        height: h,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: EdgeInsets.symmetric(horizontal: hPad),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: expand ? MainAxisAlignment.center : MainAxisAlignment.start,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 18, color: themeText),
-                const SizedBox(width: 8),
+                Icon(icon, size: iconSize, color: themeText),
+                SizedBox(width: phone ? 8 : 10),
               ],
-              Text(label, style: bodyStyle(size: 15, weight: FontWeight.w600)),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: bodyStyle(size: labelSize, weight: FontWeight.w600),
+                ),
+              ),
             ],
           ),
         ),
       );
     }
 
-    return TvFocus(
+    final button = TvFocus(
       autofocus: autofocus,
       focusNode: focusNode,
       onPressed: onPressed,
-      scale: 1.04,
+      scale: phone ? 1.02 : 1.04,
       borderRadius: 8,
       child: ColoredBox(
         color: filled ? themeAccent : const Color(0x33FFFFFF),
         child: inner,
       ),
     );
+    if (!expand) return button;
+    return SizedBox(width: double.infinity, child: button);
   }
 }

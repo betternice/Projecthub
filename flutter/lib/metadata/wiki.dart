@@ -1,15 +1,26 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 
 import '../format.dart';
 import '../models.dart';
 
-const _headers = {
-  'Accept': 'application/json',
-  'User-Agent': 'MovieCollection/1.0 (personal OneDrive movie library)',
-  'Api-User-Agent': 'MovieCollection/1.0 (personal OneDrive movie library)',
-};
+/// Browsers forbid setting User-Agent and custom headers break CORS preflight.
+Map<String, String> get _headers => kIsWeb
+    ? const {'Accept': 'application/json'}
+    : const {
+        'Accept': 'application/json',
+        'User-Agent': 'Niceflix/1.0 (personal OneDrive movie library)',
+        'Api-User-Agent': 'Niceflix/1.0 (personal OneDrive movie library)',
+      };
+
+String? _httpsUrl(String? url) {
+  if (url == null || url.isEmpty) return null;
+  if (url.startsWith('//')) return 'https:$url';
+  if (url.startsWith('http://')) return 'https://${url.substring(7)}';
+  return url;
+}
 
 String _firstParagraph(String text) {
   for (final line in text.split('\n')) {
@@ -84,7 +95,7 @@ Future<MediaMatch?> findWikiMovie(String filename) async {
 
   final cleaned = _cleanWikiTitle(summary['title'] as String? ?? hit['title'] as String? ?? parsed.title, parsed.year);
   final describedYear = RegExp(r'\b(19|20)\d{2}\b').firstMatch(summary['description'] as String? ?? '')?.group(0);
-  final poster = original ?? (summary['thumbnail'] as Map?)?['source'] as String?;
+  final poster = _httpsUrl(original ?? (summary['thumbnail'] as Map?)?['source'] as String?);
   final overview = _firstParagraph(summary['extract'] as String? ?? '');
   final described = '${summary['description'] ?? ''} ${summary['title'] ?? ''}';
 
@@ -159,6 +170,10 @@ Future<MediaDetail> wikiMediaDetail(MediaMatch match) async {
   if (match.wikibaseId == null) {
     return MediaDetail(match: match, runtime: null, cast: const [], genres: const [], director: null);
   }
+  // Wikidata API has no CORS — skip entity enrichment on web; keep poster/overview from Wikipedia.
+  if (kIsWeb) {
+    return MediaDetail(match: match, runtime: null, cast: const [], genres: const [], director: null);
+  }
   final record = await _entity(match.wikibaseId!);
   final claims = record?['claims'] as Map<String, dynamic>?;
   final thaiTitle = ((record?['sitelinks'] as Map?)?['thwiki'] as Map?)?['title'] as String?;
@@ -167,8 +182,8 @@ Future<MediaDetail> wikiMediaDetail(MediaMatch match) async {
     final thai = await _pageSummary('th', thaiTitle);
     final overview = _firstParagraph(thai?['extract'] as String? ?? '');
     final poster = next.posterUrl ??
-        (thai?['originalimage'] as Map?)?['source'] as String? ??
-        (thai?['thumbnail'] as Map?)?['source'] as String?;
+        _httpsUrl((thai?['originalimage'] as Map?)?['source'] as String?) ??
+        _httpsUrl((thai?['thumbnail'] as Map?)?['source'] as String?);
     next = MediaMatch(
       tmdbId: next.tmdbId,
       wikibaseId: next.wikibaseId,

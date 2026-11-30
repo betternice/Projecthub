@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../auth/azure_config.dart';
 import '../auth/microsoft.dart';
+import '../layout/responsive.dart';
 import '../models.dart';
 import '../onedrive/graph.dart';
 import '../state/app_state.dart';
@@ -156,7 +157,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 28),
+              padding: EdgeInsets.symmetric(horizontal: R.pagePad(context), vertical: R.isPhone(context) ? 20 : 28),
               child: pending == null ? _setupForm() : _deviceCode(pending),
             ),
           ),
@@ -177,7 +178,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               onPressed: () => Navigator.of(context).pop(false),
             ),
             const Spacer(),
-            Text(AppScope.of(context).tr('addOneDrive'), style: displayStyle(size: 28)),
+            Text(AppScope.of(context).tr('addOneDrive'), style: displayStyle(size: R.isPhone(context) ? 22 : 28)),
             const Spacer(),
             const SizedBox(width: 96),
           ],
@@ -235,16 +236,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text('Sign in with Microsoft', style: displayStyle(size: 34)),
+        Text('Sign in with Microsoft', style: displayStyle(size: R.isPhone(context) ? 26 : 34)),
         const SizedBox(height: 12),
         Text(
           'เปิด ${pending.verificationUri} แล้วใส่รหัส — ใช้บัญชี Microsoft ที่ต้องการเพิ่ม',
-          style: bodyStyle(size: 18, color: themeMuted),
+          style: bodyStyle(size: R.isPhone(context) ? 14 : 18, color: themeMuted),
         ),
-        const SizedBox(height: 36),
+        SizedBox(height: R.isPhone(context) ? 24 : 36),
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 28),
+          padding: EdgeInsets.symmetric(
+            horizontal: R.isPhone(context) ? 20 : 36,
+            vertical: R.isPhone(context) ? 20 : 28,
+          ),
           decoration: BoxDecoration(
             color: themePanel,
             borderRadius: BorderRadius.circular(16),
@@ -252,7 +256,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           ),
           child: Column(
             children: [
-              Text(pending.userCode, style: brandStyle(size: 64, color: themeText)),
+              Text(pending.userCode, style: brandStyle(size: R.isPhone(context) ? 40 : 64, color: themeText)),
               const SizedBox(height: 8),
               Text('กำลังรอการยืนยัน…', style: bodyStyle(size: 16, color: themeMuted)),
             ],
@@ -262,23 +266,42 @@ class _ConnectScreenState extends State<ConnectScreen> {
           const SizedBox(height: 16),
           Text(_error!, style: bodyStyle(size: 16, color: themeDanger)),
         ],
-        const SizedBox(height: 28),
-        Row(
-          children: [
-            TvButton(label: 'เปิดหน้าเข้าสู่ระบบ', autofocus: true, onPressed: _openVerify, icon: Icons.open_in_new),
-            const SizedBox(width: 16),
-            TvButton(label: 'คัดลอกรหัส', filled: false, onPressed: _copyCode),
-            const SizedBox(width: 16),
-            TvButton(
-              label: 'ยกเลิก',
-              filled: false,
-              onPressed: () {
-                _timer?.cancel();
-                setState(() => _pending = null);
-              },
-            ),
-          ],
-        ),
+        SizedBox(height: R.isPhone(context) ? 20 : 28),
+        if (R.isPhone(context))
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TvButton(label: 'เปิดหน้าเข้าสู่ระบบ', autofocus: true, onPressed: _openVerify, icon: Icons.open_in_new),
+              const SizedBox(height: 10),
+              TvButton(label: 'คัดลอกรหัส', filled: false, onPressed: _copyCode),
+              const SizedBox(height: 10),
+              TvButton(
+                label: 'ยกเลิก',
+                filled: false,
+                onPressed: () {
+                  _timer?.cancel();
+                  setState(() => _pending = null);
+                },
+              ),
+            ],
+          )
+        else
+          Row(
+            children: [
+              TvButton(label: 'เปิดหน้าเข้าสู่ระบบ', autofocus: true, onPressed: _openVerify, icon: Icons.open_in_new),
+              const SizedBox(width: 16),
+              TvButton(label: 'คัดลอกรหัส', filled: false, onPressed: _copyCode),
+              const SizedBox(width: 16),
+              TvButton(
+                label: 'ยกเลิก',
+                filled: false,
+                onPressed: () {
+                  _timer?.cancel();
+                  setState(() => _pending = null);
+                },
+              ),
+            ],
+          ),
       ],
     );
   }

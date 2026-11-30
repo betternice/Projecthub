@@ -134,6 +134,10 @@ class AppState extends ChangeNotifier {
 
     await _bootProfiles();
 
+    // เปิดแอปครั้งแรก / ทุกครั้งที่บูต — เริ่มที่หน้าทั้งหมดเสมอ
+    source = MediaSource.overview;
+    await _prefs?.setString('mediaSource', mediaSourceKey(source));
+
     ready = true;
     notifyListeners();
 
@@ -159,7 +163,8 @@ class AppState extends ChangeNotifier {
         label: result.label.trim().isEmpty ? profile.displayName : result.label.trim(),
         accountHint: profile.userPrincipalName,
       ));
-      source = MediaSource.oneDrive;
+      // หลังล็อกอินยังอยู่หน้าทั้งหมด — ไม่กระโดดเข้าคลังทันที
+      source = MediaSource.overview;
       await _prefs?.setString('mediaSource', mediaSourceKey(source));
       bootMessage = 'เชื่อม OneDrive แล้ว: ${profile.displayName}';
     } catch (error) {
@@ -616,19 +621,20 @@ class AppState extends ChangeNotifier {
     required LibraryRef ref,
     required int positionMs,
     required int durationMs,
+    bool notify = true,
   }) async {
     if (durationMs <= 0) return;
     // Ignore very start / near end (5s — was 15s and wiped resume too eagerly)
     if (positionMs < 5000) {
       continueWatching = continueWatching.where((w) => w.ref.key != ref.key).toList();
       await _persistActiveProfileData();
-      notifyListeners();
+      if (notify) notifyListeners();
       return;
     }
     if (positionMs / durationMs >= 0.92) {
       continueWatching = continueWatching.where((w) => w.ref.key != ref.key).toList();
       await _persistActiveProfileData();
-      notifyListeners();
+      if (notify) notifyListeners();
       return;
     }
     final entry = WatchProgress(
@@ -639,7 +645,7 @@ class AppState extends ChangeNotifier {
     );
     continueWatching = [entry, ...continueWatching.where((w) => w.ref.key != ref.key)].take(40).toList();
     await _persistActiveProfileData();
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   WatchProgress? progressFor(String key) {
